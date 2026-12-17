@@ -15,6 +15,8 @@ export interface Found {
 /** Everything a travel ticket might carry: QR, Aztec (boarding passes), PDF417, Data Matrix, barcodes. */
 const FORMATS: ReaderOptions["formats"] = ["QRCode", "MicroQRCode", "RMQRCode", "Aztec", "PDF417", "DataMatrix", "Code128", "Code39", "EAN13", "ITF"];
 
+const KEEP_BYTES = new Set(["Binary", "Mixed", "ISO15434"]);
+
 export async function findCodes(image: ImageData, fast = false): Promise<Found[]> {
   const results = await readBarcodes(image, {
     formats: FORMATS,
@@ -37,8 +39,9 @@ export async function findCodes(image: ImageData, fast = false): Promise<Found[]
     found.push({
       format: r.format,
       text: r.text,
-      // Binary payloads (some ticket systems) don't survive a trip through a string.
-      bytes: r.contentType === "Binary" || r.contentType === "Mixed" ? r.bytes : undefined,
+      // Binary payloads (some ticket systems) don't survive a trip through a string. Nor do parcel
+      // labels (ISO 15434): the text shows their separators as ␝ and ␞, and their bytes are Latin-1.
+      bytes: KEEP_BYTES.has(r.contentType) ? r.bytes : undefined,
       box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
     });
   }

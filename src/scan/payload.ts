@@ -7,7 +7,7 @@ import { findDates, findTimes } from "./extract";
  * more reliable than text read off the screenshot and wins over it.
  */
 export interface PayloadInfo {
-  kind: "link" | "boarding-pass" | "event" | "contact" | "wifi" | "place" | "email" | "phone" | "number" | "text" | "data";
+  kind: "link" | "boarding-pass" | "parcel" | "event" | "contact" | "wifi" | "place" | "email" | "phone" | "number" | "text" | "data";
   /** "Boarding pass", "Link to Klook", "Booking number"… */
   label: string;
   issuer?: string;
@@ -147,8 +147,49 @@ function field(t: string, key: string) {
 
 const unescapeMecard = (s?: string) => s?.replace(/\\([;,:\\])/g, "$1");
 
+/** Carriers by the code they use in a parcel label. Unknown codes stay as codes. */
+const CARRIERS: Record<string, string> = { GEOP: "DPD", UPSN: "UPS", FDEG: "FedEx", FDEN: "FedEx" };
+
+/**
+ * A parcel label (ISO 15434 with the "01" transport format, as DPD and UPS print it, e.g. for a
+ * Vinted or eBay drop-off): postcode, country, tracking number, carrier, weight, delivery address.
+ * The reader may show the separators as control pictures (␞ ␝ ␠), so map those back first.
+ */
+function parcelLabel(text: string): PayloadInfo | undefined {
+  const t = text.replace(/[\u2400-\u2420]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x2400));
+  const m = t.match(/^\[\)>\x1e01\x1d(.*?)(?:\x1e|$)/s);
+  if (!m) return;
+  const f = m[1].split("\x1d").map((x) => x.trim());
+  // f[0] is the format version ("02" or "96…"); then the fixed fields of MH10.8.3 / MaxiCode.
+  const [postcode, , , tracking, scac, , , , count, weight, , street, city, state, ...rest] = f.slice(1);
+  if (!tracking) return;
+  const carrier = (scac && CARRIERS[scac]) || scac || undefined;
+  const name = rest.find(Boolean);
+  const town = [postcode, city].filter(Boolean).join(" ");
+  const to = [name, street, [town, state].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+  const kg = weight?.match(/^([\d.]+)\s*(KG|LB)$/i);
+  const pieces = count?.match(/^0*(\d+)\/0*(\d+)$/);
+  const details: [string, string][] = [["Tracking", tracking]];
+  if (carrier) details.push(["Carrier", carrier]);
+  if (to) details.push(["Deliver to", to]);
+  if (kg) details.push(["Weight", `${Number(kg[1])} ${kg[2].toLowerCase()}`]);
+  if (pieces && pieces[2] !== "1") details.push(["Parcel", `${pieces[1]} of ${pieces[2]}`]);
+  return {
+    kind: "parcel",
+    label: "Parcel label",
+    issuer: carrier,
+    title: `${carrier ? `${carrier} parcel` : "Parcel"}${city ? ` to ${city}` : ""}`,
+    place: to || undefined,
+    reference: tracking,
+    details,
+  };
+}
+
 export function readPayload(text: string, binary = false, now = new Date()): PayloadInfo {
   const t = text.trim();
+  // Before the binary check: parcel labels keep their raw bytes too, so they redraw exactly.
+  const parcel = parcelLabel(t);
+  if (parcel) return parcel;
   if (binary) return { kind: "data", label: "Encoded data", details: [["Size", `${t.length} bytes`]] };
 
   const bp = boardingPass(t, now);

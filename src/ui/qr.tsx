@@ -36,7 +36,7 @@ export async function codeSvgArt(code: Pick<Code, "text" | "format" | "bytes">, 
     const m = await qrMatrix(code);
     if (m) svg = qrArt(m, style, { ink, quiet: 1, bytes: code.bytes ? new Uint8Array(code.bytes) : new TextEncoder().encode(code.text) });
   }
-  if (!svg) svg = (await codeSvg(code.format, code.text, code.bytes).catch(() => undefined))?.replace(/fill="#000000"/g, `fill="${ink}"`).replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (!svg) svg = (await codeSvg(code.format, code.text, code.bytes).catch(() => undefined))?.replace(/fill="#000000"/g, `fill="${ink}"`).replace(/<svg(?![^>]*\sxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"');
   return svg;
 }
 
