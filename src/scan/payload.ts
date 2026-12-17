@@ -1,5 +1,8 @@
 import type { Category } from "../categories";
+import { epcTransfer, swissQrBill } from "./bank";
 import { findDates, findTimes } from "./extract";
+import { bookNumber, gs1DigitalLink, gs1Text } from "./gs1";
+import { uicTicket, vdvTicket } from "./rail";
 
 /**
  * What a code's own payload says, before any OCR: the issuer behind a link, a boarding pass's flight
@@ -7,7 +10,7 @@ import { findDates, findTimes } from "./extract";
  * more reliable than text read off the screenshot and wins over it.
  */
 export interface PayloadInfo {
-  kind: "link" | "boarding-pass" | "parcel" | "event" | "contact" | "wifi" | "place" | "email" | "phone" | "number" | "text" | "data";
+  kind: "link" | "boarding-pass" | "rail-ticket" | "parcel" | "product" | "payment" | "sms" | "authenticator" | "event" | "contact" | "wifi" | "place" | "email" | "phone" | "number" | "text" | "data";
   /** "Boarding pass", "Link to Klook", "Booking number"… */
   label: string;
   issuer?: string;
@@ -185,12 +188,16 @@ function parcelLabel(text: string): PayloadInfo | undefined {
   };
 }
 
-export function readPayload(text: string, binary = false, now = new Date()): PayloadInfo {
+/**
+ * What the code says. `bytes` is there when the payload isn't plain text (rail tickets, parcel labels,
+ * anything binary); `gs1` when the code is a GS1 one, whose text reads "(01)…(17)…".
+ */
+export function readPayload(text: string, bytes?: Uint8Array, gs1 = false, now = new Date()): PayloadInfo {
   const t = text.trim();
-  // Before the binary check: parcel labels keep their raw bytes too, so they redraw exactly.
-  const parcel = parcelLabel(t);
-  if (parcel) return parcel;
-  if (binary) return { kind: "data", label: "Encoded data", details: [["Size", `${t.length} bytes`]] };
+  // Before the binary fallback: these keep their raw bytes too, so they redraw exactly.
+  const special = parcelLabel(t) ?? uicTicket(bytes) ?? vdvTicket(bytes) ?? (gs1 || /^\(0[01]\)\d/.test(t) ? gs1Text(t) : undefined);
+  if (special) return special;
+  if (bytes) return { kind: "data", label: "Encoded data", details: [["Size", `${bytes.length} bytes`]] };
 
   const bp = boardingPass(t, now);
   if (bp) return bp;
@@ -225,8 +232,26 @@ export function readPayload(text: string, binary = false, now = new Date()): Pay
   const geo = t.match(/^geo:(-?[\d.]+),(-?[\d.]+)/i);
   if (geo) return { kind: "place", label: "Location", place: `${geo[1]}, ${geo[2]}`, details: [["Coordinates", `${geo[1]}, ${geo[2]}`]] };
 
-  if (/^mailto:/i.test(t)) return { kind: "email", label: "Email address", details: [["To", t.slice(7).split("?")[0]]] };
+  if (/^mailto:/i.test(t)) return { kind: "email", label: "Email address", details: [["To", decodeURIComponent(t.slice(7).split("?")[0])]] };
+  const mat = t.match(/^MATMSG:TO:([^;]*);(?:SUB:([^;]*);)?/i);
+  if (mat) return { kind: "email", label: "Email", title: mat[2] || undefined, details: [["To", mat[1]], ...(mat[2] ? ([["Subject", mat[2]]] as [string, string][]) : [])] };
   if (/^tel:/i.test(t)) return { kind: "phone", label: "Phone number", details: [["Number", t.slice(4)]] };
+  const sms = t.match(/^(?:SMSTO|sms):([^:?]*)[:?]?(?:body=)?(.*)$/is);
+  if (sms) return { kind: "sms", label: "Text message", details: [["To", sms[1]], ...(sms[2] ? ([["Message", decodeURIComponent(sms[2])]] as [string, string][]) : [])] };
+  // A two-factor setup code. Its secret is the whole point, so it stays in the code and out of the details.
+  const otp = t.match(/^otpauth:\/\/(totp|hotp)\/([^?]*)/i);
+  if (otp) {
+    const account = decodeURIComponent(otp[2]);
+    const issuer = new URLSearchParams(t.split("?")[1] ?? "").get("issuer") ?? account.split(":")[0];
+    return { kind: "authenticator", label: "Authenticator setup", issuer, title: `${issuer} 2FA`, details: [["Account", account], ["Note", "Contains a 2FA secret"]] };
+  }
+  const bank = epcTransfer(t) ?? swissQrBill(t);
+  if (bank) return bank;
+  const book = bookNumber(t);
+  if (book) return book;
+  // The reader prints a PZN (German pharmacy number, Code 39) with a leading dash.
+  const pzn = t.match(/^-(\d{7,8})$/);
+  if (pzn) return { kind: "product", label: "Medicine (PZN)", reference: pzn[1], details: [["PZN", pzn[1]]] };
 
   if (/^https?:\/\//i.test(t)) {
     let url: URL | undefined;
@@ -235,6 +260,8 @@ export function readPayload(text: string, binary = false, now = new Date()): Pay
     } catch {
       /* not a real URL */
     }
+    const digital = url && gs1DigitalLink(url);
+    if (digital) return digital;
     if (url) {
       const host = url.hostname.replace(/^www\./, "");
       const hit = ISSUERS.find(([re]) => re.test(host + url!.pathname));

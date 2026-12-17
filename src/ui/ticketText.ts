@@ -7,7 +7,7 @@ import { dayLabel, parseIso, todayIso } from "./format";
 /** The words printed on a ticket: issuer, kind, when, the line under the title. */
 export function ticketText(p: Pick<Pass, "title" | "category" | "date" | "time" | "from" | "to" | "seat" | "place" | "notes" | "codes" | "site">) {
   const code = p.codes[0];
-  const info: PayloadInfo | undefined = code ? readPayload(code.text, !!code.bytes) : undefined;
+  const info: PayloadInfo | undefined = code ? readPayload(code.text, code.bytes && new Uint8Array(code.bytes), code.gs1) : undefined;
   const cat = categoryInfo(p.category);
   const issuer = info?.issuer ?? cat.label;
   const route = isJourney(p.category) && p.from && p.to && !p.title.includes(p.from) ? `${p.from} → ${p.to}` : undefined;

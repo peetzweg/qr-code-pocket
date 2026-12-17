@@ -34,5 +34,11 @@ export const isPast = (iso: string, now = new Date()) => iso < todayIso(now);
 /** The day a pass belongs to in History: its own date if it has one, else the day it was used. */
 export const historyDay = (p: { date?: string; usedAt?: number; createdAt: number }) => p.date ?? todayIso(new Date(p.usedAt ?? p.createdAt));
 
-export const prettyFormat = (f: string) =>
-  f === "QRCode" ? "QR code" : f === "PDF417" ? "PDF417" : f === "Aztec" ? "Aztec code" : f === "DataMatrix" ? "Data Matrix" : f.replace(/(Code)$/, " code");
+const FORMAT_NAMES: Record<string, string> = {
+  QRCode: "QR code", MicroQRCode: "Micro QR code", RMQRCode: "rMQR code", Aztec: "Aztec code", DataMatrix: "Data Matrix",
+  MaxiCode: "MaxiCode", PDF417: "PDF417", MicroPDF417: "MicroPDF417", Code128: "Code 128", Code39: "Code 39", Code39Ext: "Code 39",
+  Code93: "Code 93", Codabar: "Codabar", ITF: "ITF", EAN13: "EAN-13", EAN8: "EAN-8", UPCA: "UPC-A", UPCE: "UPC-E", PZN: "PZN",
+  DataBar: "GS1 DataBar", DataBarOmni: "GS1 DataBar", DataBarStk: "GS1 DataBar", DataBarLtd: "GS1 DataBar Limited",
+  DataBarExp: "GS1 DataBar Expanded", DataBarExpStk: "GS1 DataBar Expanded",
+};
+export const prettyFormat = (f: string) => FORMAT_NAMES[f] ?? f.replace(/(Code)$/, " code");

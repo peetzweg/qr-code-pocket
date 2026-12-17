@@ -27,6 +27,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Imports every dummy code in test/codes through the app (Chrome is preinstalled on the runner).
+      # A code that stops importing, reading or redrawing exactly blocks the deploy.
+      - run: pnpm test
       - run: pnpm build
         env:
           STATIC: "1"

@@ -46,8 +46,14 @@ Once installed it opens full screen and works offline.
 - **From the share sheet** (when you [host it yourself](#host-it-yourself)): on iPhone via a one-tap
   Shortcut; on Android, the app is a share target.
 
-Supported codes: **QR**, **Aztec** (airline boarding passes), **PDF417**, **Data Matrix**, **Code 128**,
-**EAN-13**, **ITF** and more (via [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) compiled to WebAssembly).
+Supported codes (via [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) compiled to WebAssembly):
+
+- **2D:** QR, Micro QR, rMQR, Aztec (boarding passes, rail tickets), PDF417, MicroPDF417, Data Matrix,
+  MaxiCode (UPS; only when the image is just the code).
+- **Barcodes:** EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39 (and PZN), Code 93, Codabar, ITF,
+  GS1 DataBar (plain, Limited, Expanded).
+
+Every code is redrawn exactly, GS1 codes included, so a scanner reads the same bytes as from the original.
 
 ## It reads the ticket for you
 
@@ -56,7 +62,17 @@ Most of the time you just confirm. The details come from two places, and each va
 - **The code itself:** an airline boarding pass (IATA BCBP) gives passenger, flight, route, date, seat and
   booking reference; booking links from Klook, KKday, TableCheck, Smart EX, Eki-net and others give the
   issuer, order number and visit date; calendar codes give the event, place and start time; Wi-Fi codes
-  give the network and password.
+  give the network and password. Also read:
+  - **European rail tickets** (UIC 918.3, e.g. Deutsche Bahn, ÖBB, SBB): railway, ticket number, and on DB
+    tickets the route, validity, class and passenger. VDV tickets (Deutschlandticket) are encrypted, so
+    they're only recognised.
+  - **Parcel labels:** DPD and UPS drop-off codes (ISO 15434) give the tracking number, carrier,
+    address and weight; GS1 shipping labels give the SSCC.
+  - **Product codes:** GS1 (GTIN, expiry, batch, serial, weight) from DataBar, GS1 DataMatrix and
+    GS1 Digital Link; ISBN; German pharmacy numbers (PZN).
+  - **Payments:** GiroCode (EPC) and Swiss QR-bill give the payee, IBAN, amount and reference.
+  - **Everyday:** contacts, text messages, email, map pins, and 2FA setup codes, whose secret is never
+    shown.
 - **The text around it:** read on your phone in Japanese and English
   ([Tesseract](https://github.com/naptha/tesseract.js), offline). It recognises Shinkansen reservations
   (train, departure and arrival stations, car and seat), museum entries, restaurant bookings and dates in
@@ -168,8 +184,15 @@ the wallet stack, [Phosphor](https://phosphoricons.com) draws the icons, and
 ```sh
 pnpm dev          # dev server
 pnpm typecheck
+pnpm test                        # import every dummy code; must read and redraw byte for byte
 node scripts/qr-scan-test.mjs   # every code style must decode back byte for byte
 ```
+
+**Code tests:** `test/codes/fixtures.ts` holds a dummy code for every format and payload above, all with
+invented data. `pnpm test` puts each one in a fake phone screenshot (and a shrunk JPEG, as if forwarded),
+imports it through the app, checks what the app reads, and checks that the redrawn ticket scans back to the
+same bytes. It runs before every deploy. To see the results with the codes, open `/test/codes/` on the
+dev server; add `?only=DataBar` to run some. To support a new kind of code, add a fixture first.
 
 | Path | What's there |
 | --- | --- |
@@ -178,7 +201,8 @@ node scripts/qr-scan-test.mjs   # every code style must decode back byte for byt
 | `src/ui/` | Wallet stack, ticket face and shapes, stamp, microprint loop, sheets, review flow, settings |
 | `src/theme.ts` | The two-colour system: day and night looks, omakase colours |
 | `server.mjs` | Static server, share inbox and logo lookup, no dependencies |
-| `scripts/` | Decode test for the code styles, brand assets, OCR assets, the iOS Shortcut |
+| `test/codes/` | Dummy codes for every supported kind, and the harness that imports them |
+| `scripts/` | Code tests, decode test for the code styles, brand assets, OCR assets, the iOS Shortcut |
 
 **Brand assets:** `public/favicon.svg` is the app icon; all PNG icons, the maskable icon and iOS launch
 screens are generated from it at build. `public/og.png` is the share image. Both are made by

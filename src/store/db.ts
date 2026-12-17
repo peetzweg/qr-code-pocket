@@ -9,6 +9,8 @@ export interface Code {
   text: string;
   /** The raw payload, kept when it isn't plain text, so the code can be redrawn byte for byte. */
   bytes?: ArrayBuffer;
+  /** A GS1 code (GS1-128, GS1 DataMatrix/QR, DataBar): redrawn in GS1 mode. */
+  gs1?: boolean;
   /** The code as it appeared in the original image (PNG), for "Show original". */
   cropId?: string;
 }

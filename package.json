@@ -11,13 +11,15 @@
     "dev": "vite --host",
     "build": "node scripts/ocr-assets.mjs && tsc -b && vite build",
     "serve": "node server.mjs",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test": "node scripts/codes-test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/newsreader": "^5.3.0",
     "@phosphor-icons/react": "^2.1.10",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/jpn": "^1.0.0",
+    "fflate": "^0.8.4",
     "idb": "^8.0.4",
     "motion": "^14.10.1",
     "pdfjs-dist": "^6.5.438",
@@ -32,6 +34,7 @@
     "@types/react-dom": "^19.3.0",
     "@vite-pwa/assets-generator": "^2.0.0",
     "@vitejs/plugin-react": "^6.2.1",
+    "playwright-core": "^1.66.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",
     "vite-plugin-pwa": "^2.0.0",

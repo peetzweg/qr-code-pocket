@@ -26,7 +26,7 @@ export function CodeView({ code, original = false }: { code: Code; original?: bo
   useEffect(() => {
     let live = true;
     setFailed(false);
-    codeSvg(code.format, code.text, code.bytes)
+    codeSvg(code)
       .then((s) => live && setSvg(s))
       .catch(() => live && setFailed(true));
     return () => {

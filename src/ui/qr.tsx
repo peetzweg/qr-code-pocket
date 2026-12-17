@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { writeBarcode } from "zxing-wasm/full";
 import "../scan/zxing"; // points zxing at the bundled wasm
-import { codeSvg, isLinear, isStacked } from "../scan/zxing";
+import { codeSvg, isLinear, isStacked, writeInput, type Drawable } from "../scan/zxing";
 import type { Code } from "../store/db";
 import { colours, getTheme, useTheme } from "../theme";
 import { HOUSE_STYLE, matrixFrom, qrArt, type Matrix, type QrStyle } from "./qrart";
@@ -9,13 +9,13 @@ import { HOUSE_STYLE, matrixFrom, qrArt, type Matrix, type QrStyle } from "./qra
 const matrices = new Map<string, Promise<Matrix | undefined>>();
 
 /** The code re-encoded at error correction H (the room the styling needs). Same payload, byte for byte. */
-export function qrMatrix(code: { text: string; bytes?: ArrayBuffer }): Promise<Matrix | undefined> {
+export function qrMatrix(code: Omit<Drawable, "format">): Promise<Matrix | undefined> {
   let m = matrices.get(code.text);
   if (!m) {
-    const input = code.bytes ? new Uint8Array(code.bytes) : code.text;
     m = (async () => {
       for (const ec of ["H", "Q", "M", "L"]) {
-        const r = await writeBarcode(input, { format: "QRCode", options: `ecLevel=${ec}`, withQuietZones: false });
+        const { input, options } = writeInput({ ...code, format: "QRCode" }, `ecLevel=${ec}`);
+        const r = await writeBarcode(input, { format: "QRCode", options, addQuietZones: false });
         if (!r.error && r.symbol) return matrixFrom(r.symbol);
       }
     })().catch(() => undefined);
@@ -30,18 +30,19 @@ export const codeShape = (format: string) => (isQr(format) ? "square" : isLinear
 const urls = new Map<string, Promise<string | undefined>>();
 
 /** The code drawn in its style and colour as an SVG string (shared by the app and the share image). */
-export async function codeSvgArt(code: Pick<Code, "text" | "format" | "bytes">, style: QrStyle, ink: string): Promise<string | undefined> {
+export async function codeSvgArt(code: Pick<Code, "text" | "format" | "bytes" | "gs1">, style: QrStyle, ink: string): Promise<string | undefined> {
   let svg: string | undefined;
-  if (isQr(code.format)) {
+  // Only a full QR code gets the house style; Micro QR and rMQR are drawn as themselves.
+  if (code.format === "QRCode") {
     const m = await qrMatrix(code);
     if (m) svg = qrArt(m, style, { ink, quiet: 1, bytes: code.bytes ? new Uint8Array(code.bytes) : new TextEncoder().encode(code.text) });
   }
-  if (!svg) svg = (await codeSvg(code.format, code.text, code.bytes).catch(() => undefined))?.replace(/fill="#000000"/g, `fill="${ink}"`).replace(/<svg(?![^>]*\sxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (!svg) svg = (await codeSvg(code).catch(() => undefined))?.replace(/fill="#000000"/g, `fill="${ink}"`).replace(/<svg(?![^>]*\sxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"');
   return svg;
 }
 
 /** An object URL of the code drawn in its style and ink; crisp at any size, cached per variant. */
-function codeUrl(code: Pick<Code, "text" | "format" | "bytes">, style: QrStyle, ink: string): Promise<string | undefined> {
+function codeUrl(code: Pick<Code, "text" | "format" | "bytes" | "gs1">, style: QrStyle, ink: string): Promise<string | undefined> {
   const key = `${style}|${ink}|${code.format}|${code.text}`;
   let u = urls.get(key);
   if (!u) {
@@ -57,7 +58,7 @@ function codeUrl(code: Pick<Code, "text" | "format" | "bytes">, style: QrStyle, 
  */
 export const barcodeInk = (format: string, ink: string, plain: string) => (isQr(format) ? ink : plain);
 
-export function useCodeUrl(code: Pick<Code, "text" | "format" | "bytes"> | undefined, style?: QrStyle, inkOverride?: string) {
+export function useCodeUrl(code: Pick<Code, "text" | "format" | "bytes" | "gs1"> | undefined, style?: QrStyle, inkOverride?: string) {
   const themeInk = useTheme((t) => colours(t).codeFg);
   const plain = useTheme((t) => colours(t).plainInk);
   const ink = code && !isQr(code.format) ? plain : inkOverride ?? themeInk;
@@ -75,7 +76,7 @@ export function useCodeUrl(code: Pick<Code, "text" | "format" | "bytes"> | undef
 }
 
 /** The code as an image, in the theme's colours unless `ink`/`bg` say otherwise ("transparent" for a lit plate). */
-export function QrImage({ code, style, className = "", ink, bg }: { code: Pick<Code, "text" | "format" | "bytes">; style?: QrStyle; className?: string; ink?: string; bg?: string }) {
+export function QrImage({ code, style, className = "", ink, bg }: { code: Pick<Code, "text" | "format" | "bytes" | "gs1">; style?: QrStyle; className?: string; ink?: string; bg?: string }) {
   const url = useCodeUrl(code, style, ink);
   return (
     <div className={`qr ${codeShape(code.format)} ${className}`} style={bg ? { background: bg } : undefined}>
@@ -88,7 +89,7 @@ export function QrImage({ code, style, className = "", ink, bg }: { code: Pick<C
  * Get a ticket's code drawn and decoded before it's needed (both the themed and the lit-plate
  * variant), so it's already there when the ticket opens instead of popping in mid-transition.
  */
-export function prepareCode(code: Pick<Code, "text" | "format" | "bytes">, style?: QrStyle): Promise<void> {
+export function prepareCode(code: Pick<Code, "text" | "format" | "bytes" | "gs1">, style?: QrStyle): Promise<void> {
   const t = getTheme();
   const c = colours(t);
   const s = style ?? HOUSE_STYLE;

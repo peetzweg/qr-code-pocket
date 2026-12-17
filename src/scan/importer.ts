@@ -38,7 +38,7 @@ async function codesFrom(canvas: HTMLCanvasElement, found: Found[]): Promise<Dra
 
 /** Only barcodes (EAN, Code 128…) and nothing dated: most likely a loyalty or membership card. */
 function suggestionsFor(text: string, codes: DraftCode[]) {
-  const s = infer(text, codes.map((c) => ({ text: c.text, binary: !!c.bytes })));
+  const s = infer(text, codes);
   if (!s.category && !s.dates.length && codes.length && codes.every((c) => isLinear(c.format))) return { ...s, category: "card" as const };
   return s;
 }
@@ -153,6 +153,7 @@ export async function saveDraft(d: Draft, fields: PassFields) {
       format: c.format,
       text: c.text,
       bytes: c.bytes ? (c.bytes.slice().buffer as ArrayBuffer) : undefined,
+      gs1: c.gs1,
       cropId: c.crop ? await putImage(c.crop) : undefined,
     });
   }
