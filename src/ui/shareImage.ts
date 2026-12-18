@@ -4,20 +4,21 @@ import { colours, getTheme } from "../theme";
 import { longDate, prettyFormat } from "./format";
 import { postmarkDate, postmarkSvg } from "./Postmark";
 import { bytesOf, microline, serialOf } from "./print";
-import { barcodeInk, codeSvgArt, isQr } from "./qr";
+import { codeSvgArt, isQr } from "./qr";
 import { HOUSE_STYLE } from "./qrart";
 import { outline, shapeOf } from "./shapes";
-import { ticketText } from "./ticketText";
+import { ticketFacts, ticketText } from "./ticketText";
 
 /**
  * The ticket as a picture to share: the same print as on screen (its kind's die-cut outline, title,
- * time, tear line with microprint, the code in its running microprint frame, the stamp if used, the
- * bit strip and serial), in the wallet's two colours, at 1080 × 1620. Drawn on a canvas with the
- * app's own fonts. Geometry from the app is scaled by K, so the shapes match exactly.
+ * time, tear line with microprint, the code in its running microprint frame, the stamp if used, all
+ * ticket details, the bit strip and serial), in the wallet's two colours, at 1080 × ≥1620 (growing
+ * tall enough for all details and notes). Drawn on a canvas with the app's own fonts. Geometry from
+ * the app is scaled by K, so the shapes match exactly.
  */
 const K = 2.6;
 const W = 1080;
-const H = 1620;
+const MIN_H = 1620;
 const SERIF = '"Newsreader Variable", "Iowan Old Style", Georgia, serif';
 const SANS = '-apple-system, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
@@ -64,6 +65,9 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
     return cur ? [...out, cur] : out;
   });
 }
+
+const wrapMultiline = (ctx: CanvasRenderingContext2D, text: string, width: number): string[] =>
+  text.split(/\r?\n/).flatMap((para) => (para.trim() ? wrap(ctx, para, width) : [""]));
 
 /**
  * Dashes between two marks (corners or notches) `inset` from each end: every dash `dash` long, the
@@ -158,15 +162,79 @@ async function loadImage(id: string): Promise<HTMLImageElement | undefined> {
 
 export async function ticketImage(pass: Pass, codeIndex = 0): Promise<Blob> {
   const theme = getTheme();
-  const { fg, bg, codeFg, plainInk } = colours(theme);
+  const { fg, bg, codeFg } = colours(theme);
   const shape = shapeOf(pass.category);
   const dotted = shape.line === "dotted";
   const used = !!pass.usedAt;
   const logo = pass.logoId ? await loadImage(pass.logoId) : undefined;
   const code = pass.codes[codeIndex];
   const t = ticketText(pass);
+  const { facts, link } = ticketFacts(pass, codeIndex);
+  const shareFacts: [string, string][] = [...facts];
+  if (link && !shareFacts.some(([, v]) => v === link)) shareFacts.push(["Link", link]);
   const bytes = code ? bytesOf(code.text, code.bytes) : new TextEncoder().encode(pass.title);
   await Promise.all([document.fonts.load(`400 96px ${SERIF}`), document.fonts.ready]);
+
+  // Layout geometry measured before sizing the canvas so the code stays large and all details fit.
+  const X = 60, Y = 60, TW = W - 120, P = 56, footH = 150;
+  const measure = document.createElement("canvas").getContext("2d")!;
+
+  let titleSize = 104;
+  let titleLines: string[] = [];
+  for (; titleSize >= 54; titleSize -= 6) {
+    measure.font = `400 ${titleSize}px ${SERIF}`;
+    titleLines = wrap(measure, pass.title || "Untitled", TW - 2 * P - (logo ? 190 : 0));
+    if (titleLines.length <= 2) break;
+  }
+  titleLines = titleLines.slice(0, 3);
+  let headerY = Y + 110 + titleSize * 0.92 + titleLines.length * titleSize;
+  headerY += 16;
+  const sub = [t.sub, pass.seat && !t.sub?.includes(pass.seat) ? pass.seat : undefined].filter(Boolean).join(" · ");
+  let subLines: string[] = [];
+  if (pass.time) {
+    measure.font = `300 150px ${SANS}`;
+    spaced(measure, -4);
+    const tw = measure.measureText(pass.time).width;
+    spaced(measure, 0);
+    measure.font = `500 32px ${SANS}`;
+    if (sub) subLines = wrap(measure, sub, TW - 2 * P - tw - 40).slice(0, 2);
+    headerY += 150;
+  } else if (sub) {
+    measure.font = `500 34px ${SANS}`;
+    subLines = wrap(measure, sub, TW - 2 * P).slice(0, 2);
+    headerY += 32 + subLines.length * 42;
+  }
+  const tearY = headerY + 24;
+
+  // Measure the Details rows (matching the app's Details view).
+  const labelW = 196;
+  const colGap = 24;
+  const valW = TW - 2 * P - labelW - colGap;
+  const rowPad = 16;
+  const valLineH = 38;
+  const labelLineH = 30;
+  measure.font = `400 28px ${SANS}`;
+  spaced(measure, 0);
+  const laidRows = shareFacts.map(([k, v]) => {
+    measure.font = `500 21px ${MONO}`;
+    spaced(measure, 2);
+    const kLines = wrap(measure, k.toUpperCase(), labelW);
+    spaced(measure, 0);
+    measure.font = `400 28px ${SANS}`;
+    const vLines = wrapMultiline(measure, v, valW);
+    const h = Math.max(rowPad * 2 + kLines.length * labelLineH, rowPad * 2 + vLines.length * valLineH);
+    return { kLines, vLines, h };
+  });
+  const detailsHeaderH = laidRows.length ? 68 : 0;
+  const detailsBodyH = laidRows.reduce((sum, r) => sum + r.h, 0);
+  const detailsH = laidRows.length ? detailsHeaderH + detailsBodyH + 34 : 0;
+
+  const minTH = MIN_H - 150;
+  const targetCode = Math.floor(Math.min(TW - 2 * P - 90, 740));
+  const areaTop = tearY + 40;
+  const neededTH = (areaTop - Y) + targetCode + 90 + detailsH + footH;
+  const TH = Math.max(minTH, Math.ceil(neededTH));
+  const H = TH + 150;
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -176,9 +244,6 @@ export async function ticketImage(pass: Pass, codeIndex = 0): Promise<Blob> {
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = fg;
   ctx.strokeStyle = fg;
-
-  // The ticket.
-  const X = 60, Y = 60, TW = W - 120, TH = H - 150, P = 56;
 
   // Kicker.
   ctx.font = `500 26px ${MONO}`;
@@ -192,18 +257,11 @@ export async function ticketImage(pass: Pass, codeIndex = 0): Promise<Blob> {
   spaced(ctx, 0);
 
   // Title: as big as fits in two lines.
-  let size = 104;
-  let lines: string[] = [];
-  for (; size >= 54; size -= 6) {
-    ctx.font = `400 ${size}px ${SERIF}`;
-    lines = wrap(ctx, pass.title || "Untitled", TW - 2 * P - (logo ? 190 : 0));
-    if (lines.length <= 2) break;
-  }
-  lines = lines.slice(0, 3);
-  let y = Y + 110 + size * 0.92;
-  for (const l of lines) {
+  ctx.font = `400 ${titleSize}px ${SERIF}`;
+  let y = Y + 110 + titleSize * 0.92;
+  for (const l of titleLines) {
     ctx.fillText(l, X + P, y);
-    y += size * 1.0;
+    y += titleSize * 1.0;
   }
 
   // Time and the line under it.
@@ -215,13 +273,10 @@ export async function ticketImage(pass: Pass, codeIndex = 0): Promise<Blob> {
     const tw = ctx.measureText(pass.time).width;
     spaced(ctx, 0);
     ctx.font = `500 32px ${SANS}`;
-    const sub = [t.sub, pass.seat && !t.sub?.includes(pass.seat) ? pass.seat : undefined].filter(Boolean).join(" · ");
-    if (sub) wrap(ctx, sub, TW - 2 * P - tw - 40).slice(0, 2).forEach((l, i) => ctx.fillText(l, X + P + tw + 34, y + 70 + i * 40));
-    y += 150;
-  } else if (t.sub) {
+    subLines.forEach((l, i) => ctx.fillText(l, X + P + tw + 34, y + 70 + i * 40));
+  } else if (subLines.length) {
     ctx.font = `500 34px ${SANS}`;
-    ctx.fillText(t.sub, X + P, y + 40);
-    y += 70;
+    subLines.forEach((l, i) => ctx.fillText(l, X + P, y + 40 + i * 42));
   }
 
   // A card's logo, full colour, like an app icon.
@@ -240,7 +295,6 @@ export async function ticketImage(pass: Pass, codeIndex = 0): Promise<Blob> {
   }
 
   // The ticket's outline (its kind's shape, notches at the tear), then the tear line, dashed or dotted.
-  const tearY = y + 24;
   ctx.save();
   ctx.translate(X, Y);
   ctx.scale(K, K);
@@ -263,26 +317,22 @@ export async function ticketImage(pass: Pass, codeIndex = 0): Promise<Blob> {
   spaced(ctx, 0);
 
   // The code in its crop frame.
-  const footH = 150;
-  const areaTop = tearY + 40;
-  const areaBottom = Y + TH - footH;
+  const areaBottom = Y + TH - footH - detailsH;
   const s = Math.floor(Math.min(TW - 2 * P - 90, areaBottom - areaTop - 90));
   const qx = Math.round(X + (TW - s) / 2);
   const qy = Math.round(areaTop + (areaBottom - areaTop - s) / 2);
   if (code) {
-    const svg = await codeSvgArt(code, HOUSE_STYLE, barcodeInk(code.format, codeFg, plainInk));
+    const svg = await codeSvgArt(code, HOUSE_STYLE, codeFg);
     // A used code steps back under the stamp, as in the app.
     ctx.globalAlpha = used ? 0.22 : 1;
     if (svg) {
       if (isQr(code.format)) ctx.drawImage(await loadSvg(svg, s), qx, qy, s, s);
       else {
-        // A barcode keeps its proportions, on a white plate.
+        // Every code is drawn transparently in the theme's ink on the ticket paper.
         const vb = svg.match(/viewBox="[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)"/);
         const aspect = vb ? +vb[1] / +vb[2] : 3;
         const iw = aspect >= 1 ? s : s * aspect, ih = aspect >= 1 ? s / aspect : s;
         const img = await loadSvg(svg, Math.round(iw), Math.round(ih));
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(qx + (s - iw) / 2, qy + (s - ih) / 2, iw, ih);
         ctx.drawImage(img, qx + (s - iw) / 2, qy + (s - ih) / 2, iw, ih);
         ctx.fillStyle = fg;
       }
@@ -319,7 +369,47 @@ export async function ticketImage(pass: Pass, codeIndex = 0): Promise<Blob> {
     ctx.restore();
   }
 
+  // Details table: every field on the ticket, matching the in-app Details view.
+  if (laidRows.length) {
+    let dy = areaBottom + 16;
+    ctx.fillStyle = fg;
+    ctx.strokeStyle = fg;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `500 22px ${MONO}`;
+    spaced(ctx, 3);
+    ctx.fillText("DETAILS", X + P, dy + 22);
+    spaced(ctx, 0);
+    dy += 38;
+    ctx.lineWidth = 2;
+    dashed(ctx, X + P, dy, X + TW - P, dy, 0, 15, 11);
+    dy += 14;
+    ctx.lineWidth = 1.5;
+    laidRows.forEach((row, idx) => {
+      if (idx > 0) {
+        ctx.beginPath();
+        ctx.moveTo(X + P, dy);
+        ctx.lineTo(X + TW - P, dy);
+        ctx.stroke();
+      }
+      ctx.font = `500 21px ${MONO}`;
+      spaced(ctx, 2);
+      row.kLines.forEach((kl, i) => ctx.fillText(kl, X + P, dy + rowPad + 22 + i * labelLineH));
+      spaced(ctx, 0);
+      ctx.font = `400 28px ${SANS}`;
+      row.vLines.forEach((vl, i) => ctx.fillText(vl, X + P + labelW + colGap, dy + rowPad + 25 + i * valLineH));
+      dy += row.h;
+    });
+    ctx.beginPath();
+    ctx.moveTo(X + P, dy);
+    ctx.lineTo(X + TW - P, dy);
+    ctx.stroke();
+  }
+
   // Bit strip and serial.
+  ctx.fillStyle = fg;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
   const by = Y + TH - footH + 34;
   let bx = X + P;
   const bw = TW - 2 * P;

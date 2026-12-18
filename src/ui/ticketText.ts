@@ -2,7 +2,7 @@ import { categoryInfo, isCard, isJourney } from "../categories";
 import { isLinear } from "../scan/zxing";
 import { readPayload, type PayloadInfo } from "../scan/payload";
 import type { Pass } from "../store/db";
-import { dayLabel, parseIso, todayIso } from "./format";
+import { dayLabel, longDate, parseIso, prettyFormat, todayIso } from "./format";
 
 /** The words printed on a ticket: issuer, kind, when, the line under the title. */
 export function ticketText(p: Pick<Pass, "title" | "category" | "date" | "time" | "from" | "to" | "seat" | "place" | "notes" | "codes" | "site">) {
@@ -25,6 +25,31 @@ export function ticketText(p: Pick<Pass, "title" | "category" | "date" | "time" 
     return { info, cat, issuer: cat.label, sub: [number, p.place].filter(Boolean).join(" · ") || undefined, day: p.site };
   }
   return { info, cat, issuer, sub, day };
+}
+
+/** Every fact shown for a ticket (shared between the Details drawer and the shared ticket image). */
+export function ticketFacts(pass: Pass, codeIndex = 0): { facts: [string, string][]; link?: string } {
+  const code = pass.codes[codeIndex];
+  const info = code ? readPayload(code.text, code.bytes && new Uint8Array(code.bytes), code.gs1) : undefined;
+  const facts: [string, string][] = [];
+  if (pass.date) facts.push(["When", `${longDate(pass.date)}${pass.time ? `, ${pass.time}` : ""}`]);
+  else if (pass.time) facts.push(["Time", pass.time]);
+  if (isJourney(pass.category) && (pass.from || pass.to)) facts.push(["Route", `${pass.from ?? "?"} → ${pass.to ?? "?"}`]);
+  if (pass.seat) facts.push(["Seat", pass.seat]);
+  if (pass.place) facts.push(["Where", pass.place]);
+  if (pass.site) facts.push(["Website", pass.site]);
+  if (pass.notes) facts.push(["Notes", pass.notes]);
+  if (pass.usedAt) facts.push(["Used", new Date(pass.usedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })]);
+  if (info && code) {
+    facts.push(["In code", `${info.kind === "text" ? prettyFormat(code.format) : info.label} · ${code.text.length} characters`]);
+    for (const [k, v] of info.details) {
+      if (["Text", "Date", "Route", "Seat"].includes(k)) continue;
+      if ((k === "Place" || k === "Where") && v === pass.place) continue;
+      facts.push([k, v]);
+    }
+  }
+  const link = code && /^https?:\/\//i.test(code.text) ? code.text : undefined;
+  return { facts, link };
 }
 
 export function countdown(p: Pick<Pass, "date" | "time">, now = Date.now()) {

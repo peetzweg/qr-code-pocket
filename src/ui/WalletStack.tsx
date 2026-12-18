@@ -6,7 +6,7 @@ import { markUsed, reorder, restore } from "../store/passes";
 import { Close } from "./icons";
 import { Postmark, postmarkDate } from "./Postmark";
 import { Sheet } from "./Sheet";
-import { BrightToggle, Details, EditTicket, leave, PlainView, shareTicket, TicketFace, useWakeLock, type Action } from "./TicketParts";
+import { Details, EditTicket, leave, PlainView, shareTicket, TicketFace, useWakeLock, type Action } from "./TicketParts";
 
 /**
  * The wallet, after Apple Wallet's: one scene, no separate screen.
@@ -79,6 +79,13 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
   const [wrapTop, setWrapTop] = useState(0);
   const [stamping, setStamping] = useState<string>();
   const [overlay, setOverlay] = useState<"plain" | "original" | "edit">();
+  const editFlush = useRef<(() => Promise<boolean>) | undefined>(undefined);
+  const closeEdit = useCallback(async () => {
+    const saved = await editFlush.current?.();
+    editFlush.current = undefined;
+    setOverlay(undefined);
+    if (saved) onToast("Saved");
+  }, [onToast]);
   const [pressed, setPressed] = useState<string>();
   const [drag, setDrag] = useState<{ id: string; to: number; y: number }>();
   const grip = useRef<Grip | undefined>(undefined);
@@ -344,7 +351,7 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
             <WakeLock />
             <button className="icon-btn" onClick={() => select(undefined)} aria-label="Close"><Close /></button>
             <span className="kicker">{index + 1} / {passes.length}</span>
-            <BrightToggle />
+            <span />
           </motion.div>
         )}
       </AnimatePresence>
@@ -352,8 +359,14 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
       <AnimatePresence>
         {selected && (overlay === "plain" || overlay === "original") && <PlainView key="plain" pass={selected} original={overlay === "original"} onClose={() => setOverlay(undefined)} />}
         {selected && overlay === "edit" && (
-          <Sheet key="edit" onClose={() => setOverlay(undefined)} full>
-            <EditTicket pass={selected} onDone={() => setOverlay(undefined)} onDeleted={() => { setOverlay(undefined); select(undefined); onToast("Deleted"); }} />
+          <Sheet key="edit" onClose={closeEdit} full>
+            <EditTicket
+              pass={selected}
+              flushRef={editFlush}
+              onDone={() => { editFlush.current = undefined; setOverlay(undefined); }}
+              onCancel={() => { editFlush.current = undefined; setOverlay(undefined); }}
+              onDeleted={() => { editFlush.current = undefined; setOverlay(undefined); select(undefined); onToast("Deleted"); }}
+            />
           </Sheet>
         )}
       </AnimatePresence>

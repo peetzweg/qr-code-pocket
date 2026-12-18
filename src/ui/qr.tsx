@@ -37,7 +37,11 @@ export async function codeSvgArt(code: Pick<Code, "text" | "format" | "bytes" | 
     const m = await qrMatrix(code);
     if (m) svg = qrArt(m, style, { ink, quiet: 1, bytes: code.bytes ? new Uint8Array(code.bytes) : new TextEncoder().encode(code.text) });
   }
-  if (!svg) svg = (await codeSvg(code).catch(() => undefined))?.replace(/fill="#000000"/g, `fill="${ink}"`).replace(/<svg(?![^>]*\sxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (!svg)
+    svg = (await codeSvg(code).catch(() => undefined))
+      ?.replace(/<rect\b[^>]*fill="#ffffff"[^>]*\/?>/gi, "")
+      .replace(/(fill|stroke)="#000000"/gi, `$1="${ink}"`)
+      .replace(/<svg(?![^>]*\sxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"');
   return svg;
 }
 
@@ -53,15 +57,14 @@ function codeUrl(code: Pick<Code, "text" | "format" | "bytes" | "gs1">, style: Q
 }
 
 /**
- * Barcodes (EAN, Code 128, PDF417…) are always printed dark on white: checkout laser scanners can't
- * read them inverted, so Flood's light-on-colour is for QR codes only.
+ * On tickets and cards every code is printed transparently in the theme's ink on the ticket paper.
+ * True black-on-white (with HDR) lives in Plain view for fussy scanners.
  */
-export const barcodeInk = (format: string, ink: string, plain: string) => (isQr(format) ? ink : plain);
+export const barcodeInk = (_format: string, ink: string, _plain?: string) => ink;
 
 export function useCodeUrl(code: Pick<Code, "text" | "format" | "bytes" | "gs1"> | undefined, style?: QrStyle, inkOverride?: string) {
   const themeInk = useTheme((t) => colours(t).codeFg);
-  const plain = useTheme((t) => colours(t).plainInk);
-  const ink = code && !isQr(code.format) ? plain : inkOverride ?? themeInk;
+  const ink = inkOverride ?? themeInk;
   const s = style ?? HOUSE_STYLE;
   const [url, setUrl] = useState<string>();
   useEffect(() => {
@@ -86,21 +89,16 @@ export function QrImage({ code, style, className = "", ink, bg }: { code: Pick<C
 }
 
 /**
- * Get a ticket's code drawn and decoded before it's needed (both the themed and the lit-plate
- * variant), so it's already there when the ticket opens instead of popping in mid-transition.
+ * Get a ticket's code drawn and decoded before it's needed, so it's already there when the ticket
+ * opens instead of popping in mid-transition.
  */
 export function prepareCode(code: Pick<Code, "text" | "format" | "bytes" | "gs1">, style?: QrStyle): Promise<void> {
-  const t = getTheme();
-  const c = colours(t);
+  const c = colours(getTheme());
   const s = style ?? HOUSE_STYLE;
-  return Promise.all(
-    [barcodeInk(code.format, c.codeFg, c.plainInk), c.plainInk].map((ink) =>
-      codeUrl(code, s, ink).then((url) => {
-        if (!url) return;
-        const img = new Image();
-        img.src = url;
-        return img.decode().catch(() => {});
-      }),
-    ),
-  ).then(() => {});
+  return codeUrl(code, s, c.codeFg).then((url) => {
+    if (!url) return;
+    const img = new Image();
+    img.src = url;
+    return img.decode().catch(() => {});
+  });
 }

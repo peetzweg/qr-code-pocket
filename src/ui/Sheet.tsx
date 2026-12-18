@@ -31,6 +31,10 @@ export function Sheet({ onClose, children, full = false, className = "" }: { onC
   const dismiss = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
+    // Blur focused inputs first so keyboard dismisses and blur handlers flush before onClose.
+    if (document.activeElement instanceof HTMLElement && sheet.current?.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     slide("translateY(100%)", 280).then(onClose);
   }, [onClose, slide]);
 

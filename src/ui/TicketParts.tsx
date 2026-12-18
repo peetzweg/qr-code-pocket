@@ -1,22 +1,21 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { isJourney, isKept } from "../categories";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
+import { isKept } from "../categories";
 import type { Pass } from "../store/db";
+import type { PassFields } from "../scan/importer";
 import { deletePass, updatePass } from "../store/passes";
-import { colours, setTheme, useTheme } from "../theme";
 import { CodeView, useImageUrl } from "./CodeView";
 import { CodeLoop } from "./CodeLoop";
 import { Crop } from "./Crop";
 import { Fields, fieldsOf } from "./Fields";
-import { longDate, prettyFormat } from "./format";
-import { Bright } from "./icons";
+import { prettyFormat } from "./format";
 import { Postmark, postmarkDate } from "./Postmark";
 import { bitStrip, bytesOf, microline, serialOf } from "./print";
 import { QrImage } from "./qr";
 import { ticketImage } from "./shareImage";
 import { outline, shapeOf, type Shape } from "./shapes";
 import { TicketHead } from "./TicketHead";
-import { ticketText } from "./ticketText";
+import { ticketFacts, ticketText } from "./ticketText";
 
 /** The pieces of an open ticket, used by the wallet stack. */
 
@@ -47,17 +46,7 @@ export async function shareTicket(p: Pass) {
   }
 }
 
-/** Bright: the code goes on a lit white plate (an HDR video, which iPhones show brighter than white). */
-export function BrightToggle() {
-  const bright = useTheme((t) => t.bright);
-  return (
-    <button className={`icon-btn bright${bright ? " on" : ""}`} onClick={() => setTheme({ bright: !bright })} aria-pressed={bright} aria-label="Bright code">
-      <Bright />
-    </button>
-  );
-}
-
-/** A tiny looping HDR (HLG) white video: on HDR iPhones it's lit brighter than UI white. */
+/** A tiny looping HDR (HLG) white video: on HDR iPhones it's lit brighter than UI white. Used only in Plain view. */
 export function LitPlate() {
   return <video className="lit-video" src={`${import.meta.env.BASE_URL}hdr/white-hlg.mp4`} autoPlay muted loop playsInline disablePictureInPicture aria-hidden />;
 }
@@ -105,9 +94,6 @@ export function TicketFace({ pass, current, stamping, onUse, onRestore, onPlain 
   const bytes = code ? bytesOf(code.text, code.bytes) : new TextEncoder().encode(pass.title);
   const micro = microline([pass.title, pass.date, pass.time, pass.from && `${pass.from}>${pass.to ?? ""}`, pass.seat, pass.place, t.info?.reference], code?.text ?? "");
   const source = useImageUrl(code ? undefined : pass.sourceId);
-  const bright = useTheme((s) => s.bright);
-  const plainInk = useTheme((s) => colours(s).plainInk);
-  const lit = bright && !!code && !pass.usedAt;
   const shape = shapeOf(pass.category);
   const kept = isKept(pass.category);
   return (
@@ -125,14 +111,7 @@ export function TicketFace({ pass, current, stamping, onUse, onRestore, onPlain 
         <div className="t-code fit">
           <Crop className="fit-box" loop={code && <CodeLoop text={code.text} running={current && !pass.usedAt && !stamping} />}>
             {code ? (
-              lit ? (
-                <div className="lit">
-                  {current && <LitPlate />}
-                  <QrImage code={code} ink={plainInk} bg="transparent" />
-                </div>
-              ) : (
-                <QrImage code={code} />
-              )
+              <QrImage code={code} />
             ) : source ? (
               <img className="t-image" src={source} alt="" />
             ) : null}
@@ -193,20 +172,9 @@ export function PlainView({ pass, original, onClose }: { pass: Pass; original: b
 }
 
 export function Details({ pass, onAction }: { pass: Pass; onAction: (a: Action) => void }) {
-  const t = ticketText(pass);
   const source = useImageUrl(pass.sourceId);
   const code = pass.codes[0];
-  const facts: [string, string][] = [];
-  if (pass.date) facts.push(["When", `${longDate(pass.date)}${pass.time ? `, ${pass.time}` : ""}`]);
-  if (isJourney(pass.category) && (pass.from || pass.to)) facts.push(["Route", `${pass.from ?? "?"} → ${pass.to ?? "?"}`]);
-  if (pass.seat) facts.push(["Seat", pass.seat]);
-  if (pass.place) facts.push(["Where", pass.place]);
-  if (pass.notes) facts.push(["Notes", pass.notes]);
-  if (pass.usedAt) facts.push(["Used", new Date(pass.usedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })]);
-  if (t.info && code) {
-    facts.push(["In code", `${t.info.kind === "text" ? prettyFormat(code.format) : t.info.label} · ${code.text.length} characters`]);
-    for (const [k, v] of t.info.details) if (!["Text", "Date", "Route", "Seat"].includes(k)) facts.push([k, v]);
-  }
+  const { facts, link } = ticketFacts(pass);
   return (
     <div className="page-more">
       <h3 className="section">Details</h3>
@@ -214,8 +182,8 @@ export function Details({ pass, onAction }: { pass: Pass; onAction: (a: Action) 
         {facts.map(([k, v], i) => (
           <div key={k + i}><dt>{k}</dt><dd>{v}</dd></div>
         ))}
-        {code && /^https?:\/\//i.test(code.text) && (
-          <div><dt>Link</dt><dd><a href={code.text} target="_blank" rel="noreferrer">{code.text.replace(/^https?:\/\//, "").slice(0, 44)}…</a></dd></div>
+        {link && (
+          <div><dt>Link</dt><dd><a href={link} target="_blank" rel="noreferrer">{link.replace(/^https?:\/\//, "").slice(0, 44)}…</a></dd></div>
         )}
       </dl>
       <div className="btn-row">
@@ -229,15 +197,46 @@ export function Details({ pass, onAction }: { pass: Pass; onAction: (a: Action) 
   );
 }
 
-export function EditTicket({ pass, onDone, onDeleted }: { pass: Pass; onDone: () => void; onDeleted: () => void }) {
-  const [fields, setFields] = useState(() => fieldsOf(pass));
+function sameFields(a: PassFields, b: PassFields): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof PassFields>;
+  for (const k of keys) if ((a[k] ?? undefined) !== (b[k] ?? undefined)) return false;
+  return true;
+}
+
+function sameCodes(a: Pass["codes"], b: Pass["codes"]): boolean {
+  return a.length === b.length && a.every((c, i) => c.id === b[i].id);
+}
+
+export function EditTicket({ pass, onDone, onCancel, onDeleted, flushRef }: {
+  pass: Pass;
+  onDone: () => void;
+  onCancel: () => void;
+  onDeleted: () => void;
+  flushRef?: MutableRefObject<(() => Promise<boolean>) | undefined>;
+}) {
+  const initial = useRef({ fields: fieldsOf(pass), codes: pass.codes });
+  const [fields, setFields] = useState(() => initial.current.fields);
   const [codes, setCodes] = useState(pass.codes);
+  const dirty = !sameFields(initial.current.fields, fields) || !sameCodes(initial.current.codes, codes);
+
+  const latest = useRef({ fields, codes, dirty });
+  latest.current = { fields, codes, dirty };
+  const finished = useRef(false);
+
+  const saveIfDirty = async () => {
+    if (finished.current || !latest.current.dirty) return false;
+    finished.current = true;
+    await updatePass(pass.id, { ...latest.current.fields, codes: latest.current.codes });
+    return true;
+  };
+  if (flushRef) flushRef.current = saveIfDirty;
+
   return (
     <>
       <div className="bar">
-        <button className="link" onClick={onDone}>Cancel</button>
+        <button className="link" onClick={() => { finished.current = true; onCancel(); }}>{dirty ? "Discard" : "Cancel"}</button>
         <span className="bar-title">Edit</span>
-        <button className="link strong" onClick={async () => { await updatePass(pass.id, { ...fields, codes }); onDone(); }}>Done</button>
+        <button className="link strong" onClick={async () => { await saveIfDirty(); finished.current = true; onDone(); }}>Done</button>
       </div>
       <div className="scroll">
         <Fields fields={fields} onChange={setFields} />
@@ -254,7 +253,7 @@ export function EditTicket({ pass, onDone, onDeleted }: { pass: Pass; onDone: ()
             ))}
           </dl>
         )}
-        <button className="btn line wide danger" onClick={async () => { if (confirm(`Delete “${pass.title || "this ticket"}”? This can't be undone.`)) { await deletePass(pass.id); onDeleted(); } }}>
+        <button className="btn line wide danger" onClick={async () => { if (confirm(`Delete “${pass.title || "this ticket"}”? This can't be undone.`)) { finished.current = true; await deletePass(pass.id); onDeleted(); } }}>
           {isKept(pass.category) ? "Delete card" : "Delete ticket"}
         </button>
       </div>

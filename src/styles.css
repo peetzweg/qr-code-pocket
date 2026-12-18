@@ -125,7 +125,7 @@ a { color: inherit; }
 .card-postmark { position: absolute; right: 8px; top: 14px; width: 112px; height: 112px; color: var(--fg); pointer-events: none; rotate: -12deg; z-index: 2; }
 .wallet-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: calc(var(--safe-top) + 6px) 12px 4px; max-width: 680px; margin: 0 auto; }
 .wallet-bar > :last-child { justify-self: end; }
-.qr { background: var(--code-bg); }
+.qr { background: transparent; }
 .qr img { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
 .qr.wide { aspect-ratio: 2.4; height: auto; }
 
@@ -164,12 +164,8 @@ a { color: inherit; }
 .fit-box { width: min(100cqw - 60px, 100cqh - 60px); aspect-ratio: 1; }
 .t-code { position: relative; }
 .t-image { width: 100%; height: 100%; object-fit: contain; filter: grayscale(1) contrast(1.4); mix-blend-mode: multiply; }
-/* Bright: the code on a lit plate. White first; the HDR video lights it brighter where supported. */
-.lit { position: relative; width: 100%; height: 100%; background: #fff; overflow: hidden; }
+/* HDR white video: lights Plain view brighter than UI white where supported. */
 .lit-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
-.lit .qr { position: relative; }
-.icon-btn.bright { border: 1px solid transparent; }
-.icon-btn.bright.on { border-color: var(--fg); }
 .plain .lit-video { position: fixed; inset: 0; z-index: -1; }
 .t-postmark { position: absolute; left: 50%; top: 50%; width: 80%; aspect-ratio: 1; margin: -40% 0 0 -40%; color: var(--fg); pointer-events: none; }
 .t-postmark .postmark { rotate: -12deg; }
@@ -248,16 +244,15 @@ a { color: inherit; }
 .facts dt { font: 10.5px/1.9 var(--mono); text-transform: uppercase; letter-spacing: 0.05em; }
 .facts dd { overflow-wrap: anywhere; white-space: pre-wrap; }
 .code-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.plain { position: fixed; inset: 0; z-index: 45; background: #fff; color: var(--plain-ink); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(var(--safe-top) + 20px) 24px calc(var(--safe-bottom) + 20px); gap: 14px; }
+.plain { position: fixed; inset: 0; z-index: 45; background: #fff; color: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(var(--safe-top) + 20px) 24px calc(var(--safe-bottom) + 20px); gap: 14px; }
 .plain-code { width: min(88vw, 420px); display: grid; place-items: center; }
-.plain-code [fill="#000000"] { fill: var(--plain-ink); }
 .plain-img { max-width: 100%; max-height: 70%; }
-.plain-img.small { max-height: 30%; border: 1px solid var(--plain-ink); }
+.plain-img.small { max-height: 30%; border: 1px solid #000; }
 .code-img { width: 100%; aspect-ratio: 1; display: grid; place-items: center; }
 .code-img svg { width: 100%; height: 100%; display: block; }
 .code-img.linear, .code-img.stacked { aspect-ratio: 2.6; }
 .code-img.original { object-fit: contain; image-rendering: pixelated; }
-.code-img.placeholder { border: 1px dashed var(--plain-ink); }
+.code-img.placeholder { border: 1px dashed #000; }
 
 /* ---------- Fields ---------- */
 .fields { margin-top: 10px; }

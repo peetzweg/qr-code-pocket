@@ -39,7 +39,7 @@ export function LookPreview({ mode }: { mode: Mode }) {
         <span className="lp-time">10:03</span>
       </div>
       <Crop className="lp-code">
-        <QrImage code={SAMPLE.codes[0]} ink={c.codeFg} bg={c.codeBg} />
+        <QrImage code={SAMPLE.codes[0]} ink={c.codeFg} bg="transparent" />
       </Crop>
     </div>
   );
