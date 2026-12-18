@@ -86,8 +86,8 @@ function TicketOutline({ shape }: { shape: Shape }) {
   );
 }
 
-export function TicketFace({ pass, current, stamping, onUse, onRestore, onPlain }: {
-  pass: Pass; current: boolean; stamping: boolean; onUse: () => void; onRestore: () => void; onPlain: () => void;
+export function TicketFace({ pass, current, stamping }: {
+  pass: Pass; current: boolean; stamping: boolean;
 }) {
   const t = ticketText(pass);
   const code = pass.codes[0];
@@ -138,16 +138,6 @@ export function TicketFace({ pass, current, stamping, onUse, onRestore, onPlain 
           </div>
         </footer>
       </div>
-      <div className="page-actions">
-        {pass.usedAt ? (
-          <button className="btn line wide-flex" onClick={onRestore}>{kept ? "Back to cards" : "Back to upcoming"}</button>
-        ) : kept ? (
-          <button className="btn line wide-flex" onClick={onUse} disabled={stamping}>{stamping ? "Archived" : "Archive"}</button>
-        ) : (
-          <button className="btn solid wide-flex" onClick={onUse} disabled={stamping}>{stamping ? "Postmarked" : "Mark as used"}</button>
-        )}
-        <button className="btn line" onClick={onPlain} disabled={!code}>Plain</button>
-      </div>
     </div>
   );
 }
@@ -156,10 +146,10 @@ export function PlainView({ pass, original, onClose }: { pass: Pass; original: b
   const code = pass.codes[0];
   const source = useImageUrl(pass.sourceId);
   return (
-    <motion.div className="plain" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.18 }} onClick={onClose}>
-      <LitPlate />
+    <motion.div className={`plain${original ? " is-original" : ""}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.18 }} onClick={onClose}>
+      {!original && <LitPlate />}
       {!original && code ? (
-        <div className="plain-code"><CodeView code={code} /></div>
+        <div className="plain-code"><CodeView code={code} transparent /></div>
       ) : code?.cropId ? (
         <div className="plain-code"><CodeView code={code} original /></div>
       ) : (
@@ -187,10 +177,7 @@ export function Details({ pass, onAction }: { pass: Pass; onAction: (a: Action) 
         )}
       </dl>
       <div className="btn-row">
-        <button className="btn line wide-flex" onClick={() => onAction("original")} disabled={!source && !code?.cropId}>Original</button>
-      </div>
-      <div className="btn-row">
-        <button className="btn line" onClick={() => onAction("share")}>Share ticket</button>
+        <button className="btn line" onClick={() => onAction("original")} disabled={!source && !code?.cropId}>Original</button>
         <button className="btn line" onClick={() => onAction("edit")}>Edit</button>
       </div>
     </div>

@@ -24,6 +24,8 @@ import { Details, EditTicket, leave, PlainView, shareTicket, TicketFace, useWake
  */
 const SPRING = { type: "spring", stiffness: 320, damping: 34, mass: 1 } as const;
 const BAR = 52;
+const ACTION_BAR = 52;
+const ACTION_GAP = 10;
 const PEEK = 10;
 const GAP_TOP = 18;
 /** A quick spring for small, direct responses (press, pick-up). */
@@ -93,12 +95,13 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
   const index = passes.findIndex((p) => p.id === sel);
   const selected = index >= 0 ? passes[index] : undefined;
 
-  // Geometry. The open ticket sits under the bar; the others fan out at the bottom.
+  // Geometry. The open ticket sits between the top bar and the floating action bar; the others fan out at the bottom.
   const others = passes.length - (selected ? 1 : 0);
   const fan = Math.min(Math.max(others, 1), 4);
   const stackTop = screen.h - screen.safeBottom - PEEK * fan - 8;
   const openTop = screen.safeTop + BAR;
-  const cardH = Math.max(420, (passes.length > 1 ? stackTop - 14 : screen.h - screen.safeBottom - 12) - openTop);
+  const actionBottom = passes.length > 1 ? screen.h - stackTop + 8 : screen.safeBottom + 12;
+  const cardH = Math.max(420, screen.h - actionBottom - ACTION_BAR - ACTION_GAP - openTop);
 
   const select = useCallback(
     (id: string | undefined) => {
@@ -329,9 +332,6 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
                 const next = passes[i + dir];
                 if (next) select(next.id);
               }}
-              onUse={() => use(p)}
-              onRestore={() => restoreIt(p)}
-              onPlain={() => setOverlay("plain")}
               onAction={act}
             />
             {p.usedAt && !open && <Postmark date={postmarkDate(p.usedAt)} place={p.from ?? p.place ?? (isKept(p.category) ? p.title : undefined)} archived={isKept(p.category)} className="card-postmark" />}
@@ -352,6 +352,27 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
             <button className="icon-btn" onClick={() => select(undefined)} aria-label="Close"><Close /></button>
             <span className="kicker">{index + 1} / {passes.length}</span>
             <span />
+          </motion.div>
+        )}
+        {selected && (
+          <motion.div
+            key="actions"
+            className="wallet-actions"
+            style={{ bottom: actionBottom }}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0, transition: { duration: 0.22, delay: 0.12 } }}
+            exit={{ opacity: 0, y: 10, transition: { duration: 0.12 } }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {selected.usedAt ? (
+              <button className="btn line wide-flex" onClick={() => restoreIt(selected)}>{isKept(selected.category) ? "Back to cards" : "Back to upcoming"}</button>
+            ) : isKept(selected.category) ? (
+              <button className="btn line wide-flex" onClick={() => use(selected)} disabled={stamping === selected.id}>{stamping === selected.id ? "Archived" : "Archive"}</button>
+            ) : (
+              <button className="btn solid wide-flex" onClick={() => use(selected)} disabled={stamping === selected.id}>{stamping === selected.id ? "Postmarked" : "Mark as used"}</button>
+            )}
+            <button className="btn line" onClick={() => setOverlay("plain")} disabled={!selected.codes[0]}>Plain</button>
+            <button className="btn line" onClick={() => shareTicket(selected)}>Share</button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -378,9 +399,9 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
  * A card's content. Open, it scrolls (details below the ticket), follows a downward pull at the top
  * (let go far or fast enough and it closes) and a sideways swipe (next or previous ticket).
  */
-function CardBody({ pass, open, stamping, onTap, onDismiss, onSwipe, onUse, onRestore, onPlain, onAction }: {
+function CardBody({ pass, open, stamping, onTap, onDismiss, onSwipe, onAction }: {
   pass: Pass; open: boolean; stamping: boolean; onTap: () => void; onDismiss: () => void; onSwipe: (dir: 1 | -1) => void;
-  onUse: () => void; onRestore: () => void; onPlain: () => void; onAction: (a: Action) => void;
+  onAction: (a: Action) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const drag = useRef<HTMLDivElement>(null);
@@ -456,7 +477,7 @@ function CardBody({ pass, open, stamping, onTap, onDismiss, onSwipe, onUse, onRe
       }}
     >
       <div className="card-drag" ref={drag}>
-        <TicketFace pass={pass} current={open} stamping={stamping} onUse={onUse} onRestore={onRestore} onPlain={onPlain} />
+        <TicketFace pass={pass} current={open} stamping={stamping} />
         {open && (
           <div className="card-details" onClick={(e) => e.stopPropagation()}>
             <Details pass={pass} onAction={onAction} />
