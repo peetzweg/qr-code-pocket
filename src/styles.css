@@ -16,7 +16,7 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-bottom-floor, 0px));
   --rule: 1px solid var(--fg);
   --dash: 1px dashed var(--fg);
   /* One dash rhythm everywhere: 6.5px dashes (half a + mark's width), 5px gaps. */
@@ -59,12 +59,25 @@ a { color: inherit; }
 .masthead-actions { display: flex; gap: 16px; }
 .title { font: 400 44px/1 var(--serif); font-optical-sizing: auto; letter-spacing: -0.025em; margin-top: 16px; }
 .subtitle { font-size: 13px; margin-top: 6px; font-family: var(--mono); letter-spacing: 0.02em; }
-.tabs { display: flex; gap: 18px; border-bottom: var(--rule); margin-top: 14px; }
-.tabs button { font-size: 14px; padding: 8px 0 7px; border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 400; }
-.tabs button.on { border-bottom-color: var(--fg); font-weight: 650; }
-.main { height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: auto; }
+.stack-box { position: relative; overflow-x: clip; }
+.stack-item { display: block; will-change: transform, opacity; }
+.stack-item:not(.active) { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; }
+.tabs { position: relative; display: flex; gap: 18px; border-bottom: var(--rule); margin-top: 14px; }
+.tabs button { font-size: 14px; padding: 8px 0 7px; margin-bottom: -1px; font-weight: 400; }
+.tabs button.on { font-weight: 650; }
+.tab-indicator { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--fg); pointer-events: none; transform-origin: left center; will-change: transform, width; }
+.main { height: 100%; overflow-y: auto; overflow-x: clip; -webkit-overflow-scrolling: touch; overscroll-behavior-y: auto; }
 .app.selecting .main { overflow: hidden; }
 .main > * { max-width: 680px; margin: 0 auto; }
+
+/* ---------- Horizontal section pager (SectionPager.tsx) ---------- */
+.pager { overflow-x: clip; overflow-y: visible; touch-action: pan-y; }
+.pager.locked { overflow: visible; }
+.pager-track { display: flex; align-items: flex-start; will-change: transform; }
+.pager-pane { min-width: 0; }
+.pager-pane.inactive { pointer-events: none; }
+.pager:not(.is-swiping) .pager-pane.inactive { height: 0; overflow: hidden; visibility: hidden; }
+.pager.locked .pager-pane.inactive { height: 0; overflow: hidden; visibility: hidden; }
 
 .link { font-size: 15px; padding: 6px 0; }
 .link.strong { font-weight: 600; }

@@ -1,8 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { isKept } from "../categories";
 import type { Pass } from "../store/db";
 import { markUsed, reorder, restore } from "../store/passes";
+import { safeBottomFloor } from "../viewport";
 import { Close, ShareIcon } from "./icons";
 import { Postmark, postmarkDate } from "./Postmark";
 import { Sheet } from "./Sheet";
@@ -48,22 +50,29 @@ function useScreen() {
   const [size, setSize] = useState(() => ({ h: innerHeight, head: 150, safeTop: 0, safeBottom: 0 }));
   useLayoutEffect(() => {
     const el = document.createElement("div");
-    el.style.cssText = "position:fixed;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none";
+    el.style.cssText = "position:fixed;padding-top:var(--safe-top);padding-bottom:var(--safe-bottom);visibility:hidden;pointer-events:none";
     document.body.appendChild(el);
     const root = document.getElementById("root");
     const measure = () => {
       const cs = getComputedStyle(el);
-      probe.current = { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+      const safeTop = parseFloat(cs.paddingTop) || 0;
+      const safeBottom = Math.max(parseFloat(cs.paddingBottom) || 0, safeBottomFloor());
+      probe.current = { top: safeTop, bottom: safeBottom };
       const head = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--head")) || 150;
-      const h = root?.getBoundingClientRect().height || innerHeight;
-      setSize({ h, head, safeTop: probe.current.top, safeBottom: probe.current.bottom });
+      // Use the smaller of #root and visualViewport height so bottom controls never dip under browser chrome.
+      const rootH = root?.getBoundingClientRect().height || innerHeight;
+      const h = Math.min(rootH, innerHeight || rootH);
+      setSize({ h, head, safeTop, safeBottom });
     };
     measure();
+    // Re-measure once after initial layout in case iOS settles safe-area insets asynchronously.
+    const t = window.setTimeout(measure, 120);
     const ro = root ? new ResizeObserver(measure) : undefined;
     if (root && ro) ro.observe(root);
     addEventListener("resize", measure);
     visualViewport?.addEventListener("resize", measure);
     return () => {
+      clearTimeout(t);
       ro?.disconnect();
       removeEventListener("resize", measure);
       visualViewport?.removeEventListener("resize", measure);
@@ -88,6 +97,8 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
   const [wrapTop, setWrapTop] = useState(0);
   const [stamping, setStamping] = useState<string>();
   const [overlay, setOverlay] = useState<"plain" | "original" | "edit">();
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [measuredBarTop, setMeasuredBarTop] = useState<number>();
   const editFlush = useRef<(() => Promise<boolean>) | undefined>(undefined);
   const closeEdit = useCallback(async () => {
     const saved = await editFlush.current?.();
@@ -102,16 +113,36 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
   const index = passes.findIndex((p) => p.id === sel);
   const selected = index >= 0 ? passes[index] : undefined;
 
-  // Geometry. Everything uses top-based coordinates inside #root so standalone iOS Safari never shifts
-  // the fixed floating action bar onto the scrollable Details buttons.
+  // Geometry. The floating action bar uses pure CSS `bottom` with real safe-area insets (plus a
+  // hardware floor for iOS standalone PWAs). We also read its rendered top edge so the open card and
+  // Details scroll padding ALWAYS clear it cleanly on every platform and viewport height.
   const others = passes.length - (selected ? 1 : 0);
   const fan = Math.min(Math.max(others, 1), 4);
   const stackTop = screen.h - screen.safeBottom - PEEK * fan - 8;
   const openTop = screen.safeTop + BAR;
-  const actionBottom = passes.length > 1 ? screen.h - stackTop + 8 : screen.safeBottom + 12;
-  const actionTop = Math.max(openTop, screen.h - actionBottom - ACTION_BAR);
+  const stackLift = passes.length > 1 ? PEEK * fan + 4 : 0;
+  const fallbackBarTop = screen.h - (screen.safeBottom + stackLift + 12) - ACTION_BAR;
+  const actionTop = selected && measuredBarTop !== undefined ? measuredBarTop : fallbackBarTop;
   const cardH = Math.max(420, actionTop - ACTION_GAP - openTop);
   const barOverlap = Math.max(0, openTop + cardH - (actionTop - ACTION_GAP));
+
+  useLayoutEffect(() => {
+    if (!selected) {
+      setMeasuredBarTop(undefined);
+      return;
+    }
+    const read = () => {
+      const el = actionsRef.current;
+      // offsetTop ignores motion's entrance translateY, so it gives the exact resting top edge on frame 0.
+      if (el && el.offsetHeight > 0) setMeasuredBarTop((prev) => (prev === el.offsetTop ? prev : el.offsetTop));
+    };
+    const id = requestAnimationFrame(read);
+    const t = window.setTimeout(read, 160);
+    return () => {
+      cancelAnimationFrame(id);
+      clearTimeout(t);
+    };
+  }, [selected, screen.h, screen.safeBottom, stackLift]);
 
   const select = useCallback(
     (id: string | undefined) => {
@@ -349,66 +380,72 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
         );
       })}
 
-      <AnimatePresence>
-        {selected && (
-          <motion.div
-            key="bar"
-            className="wallet-bar"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1, transition: { duration: 0.2, delay: 0.12 } }}
-            exit={{ opacity: 0, transition: { duration: 0.12 } }}
-          >
-            <WakeLock />
-            <button className="icon-btn" onClick={() => select(undefined)} aria-label="Close"><Close /></button>
-            <span className="kicker">{index + 1} / {passes.length}</span>
-            <span />
-          </motion.div>
-        )}
-        {selected && (
-          <motion.div
-            key="actions"
-            className="wallet-actions"
-            style={{ top: actionTop }}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0, transition: { duration: 0.22, delay: 0.12 } }}
-            exit={{ opacity: 0, y: 10, transition: { duration: 0.12 } }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {selected.usedAt ? (
-              <button className="btn line wide-flex" onClick={() => restoreIt(selected)}>{isKept(selected.category) ? "Back to cards" : "Back to upcoming"}</button>
-            ) : isKept(selected.category) ? (
-              <button className="btn line wide-flex" onClick={() => use(selected)} disabled={stamping === selected.id}>{stamping === selected.id ? "Archived" : "Archive"}</button>
-            ) : (
-              <SlideToUse
-                key={selected.id}
-                label="Slide to mark used"
-                doneLabel="Postmarked"
-                disabled={stamping === selected.id}
-                onComplete={() => use(selected)}
-              />
+      {createPortal(
+        <>
+          <AnimatePresence>
+            {selected && (
+              <motion.div
+                key="bar"
+                className="wallet-bar"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.2, delay: 0.12 } }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+              >
+                <WakeLock />
+                <button className="icon-btn" onClick={() => select(undefined)} aria-label="Close"><Close /></button>
+                <span className="kicker">{index + 1} / {passes.length}</span>
+                <span />
+              </motion.div>
             )}
-            <button className="btn line" onClick={() => setOverlay("plain")} disabled={!selected.codes[0]}>Plain</button>
-            <button className="btn line icon-square" onClick={() => shareTicket(selected)} aria-label="Share ticket">
-              <ShareIcon size={20} />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            {selected && (
+              <motion.div
+                key="actions"
+                ref={actionsRef}
+                className="wallet-actions"
+                style={{ bottom: `calc(var(--safe-bottom) + ${stackLift}px + 12px)` }}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0, transition: { duration: 0.22, delay: 0.12 } }}
+                exit={{ opacity: 0, y: 10, transition: { duration: 0.12 } }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {selected.usedAt ? (
+                  <button className="btn line wide-flex" onClick={() => restoreIt(selected)}>{isKept(selected.category) ? "Back to cards" : "Back to upcoming"}</button>
+                ) : isKept(selected.category) ? (
+                  <button className="btn line wide-flex" onClick={() => use(selected)} disabled={stamping === selected.id}>{stamping === selected.id ? "Archived" : "Archive"}</button>
+                ) : (
+                  <SlideToUse
+                    key={selected.id}
+                    label="Slide to mark used"
+                    doneLabel="Postmarked"
+                    disabled={stamping === selected.id}
+                    onComplete={() => use(selected)}
+                  />
+                )}
+                <button className="btn line" onClick={() => setOverlay("plain")} disabled={!selected.codes[0]}>Plain</button>
+                <button className="btn line icon-square" onClick={() => shareTicket(selected)} aria-label="Share ticket">
+                  <ShareIcon size={20} />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-      <AnimatePresence>
-        {selected && (overlay === "plain" || overlay === "original") && <PlainView key="plain" pass={selected} original={overlay === "original"} onClose={() => setOverlay(undefined)} />}
-        {selected && overlay === "edit" && (
-          <Sheet key="edit" onClose={closeEdit} full>
-            <EditTicket
-              pass={selected}
-              flushRef={editFlush}
-              onDone={() => { editFlush.current = undefined; setOverlay(undefined); }}
-              onCancel={() => { editFlush.current = undefined; setOverlay(undefined); }}
-              onDeleted={() => { editFlush.current = undefined; setOverlay(undefined); select(undefined); onToast("Deleted"); }}
-            />
-          </Sheet>
-        )}
-      </AnimatePresence>
+          <AnimatePresence>
+            {selected && (overlay === "plain" || overlay === "original") && <PlainView key="plain" pass={selected} original={overlay === "original"} onClose={() => setOverlay(undefined)} />}
+            {selected && overlay === "edit" && (
+              <Sheet key="edit" onClose={closeEdit} full>
+                <EditTicket
+                  pass={selected}
+                  flushRef={editFlush}
+                  onDone={() => { editFlush.current = undefined; setOverlay(undefined); }}
+                  onCancel={() => { editFlush.current = undefined; setOverlay(undefined); }}
+                  onDeleted={() => { editFlush.current = undefined; setOverlay(undefined); select(undefined); onToast("Deleted"); }}
+                />
+              </Sheet>
+            )}
+          </AnimatePresence>
+        </>,
+        document.body,
+      )}
     </div>
   );
 }

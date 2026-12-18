@@ -12,6 +12,7 @@ import { Onboarding } from "./ui/Onboarding";
 import { Review, type Source } from "./ui/Review";
 import { Scanner } from "./ui/Scanner";
 import { Settings } from "./ui/Settings";
+import { SectionPager, type PagerSection } from "./ui/SectionPager";
 import { Sheet } from "./ui/Sheet";
 import { prepareCode } from "./ui/qr";
 import type { Pass } from "./store/db";
@@ -127,10 +128,59 @@ export function App() {
 
   // The soonest by date, whatever order the stack has been dragged into.
   const next = upcoming.reduce<Pass | undefined>((a, p) => (!a || walletOrder(p, a) < 0 ? p : a), undefined);
+  const sections: PagerSection<Tab>[] = [
+    {
+      id: "upcoming",
+      tabLabel: `Upcoming${upcoming.length ? ` ${upcoming.length}` : ""}`,
+      title: "Upcoming",
+      subtitle: upcoming.length
+        ? `${upcoming.length} ticket${upcoming.length === 1 ? "" : "s"}${next?.time ? ` · next at ${next.time}` : ""}`
+        : "Nothing coming up",
+      content: loaded ? (
+        upcoming.length ? (
+          <WalletStack key="upcoming" reorderable passes={upcoming} onToast={showToast} onSelecting={setSelecting} />
+        ) : (
+          <Empty onAdd={() => setAdding(true)} />
+        )
+      ) : null,
+    },
+    ...(shown.cards
+      ? [
+          {
+            id: "cards" as const,
+            tabLabel: `Cards ${cards.length}`,
+            title: "Cards",
+            subtitle: `${cards.length} card${cards.length === 1 ? "" : "s"}`,
+            content: loaded ? <WalletStack key="cards" reorderable passes={cards} onToast={showToast} onSelecting={setSelecting} /> : null,
+          },
+        ]
+      : []),
+    ...(shown.collected
+      ? [
+          {
+            id: "collected" as const,
+            tabLabel: `Collected ${collected.length}`,
+            title: "Collected",
+            subtitle: `${collected.length} used`,
+            content: loaded ? (
+              collected.length ? (
+                <>
+                  <Stats passes={collected} />
+                  <WalletStack key="collected" passes={collected} onToast={showToast} onSelecting={setSelecting} />
+                </>
+              ) : (
+                <p className="lede empty-note">Mark a ticket as used and it's postmarked and kept here, so the trip stays with you.</p>
+              )
+            ) : null,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className={`app${selecting ? " selecting" : ""}`}>
-      <main className="main">
-        <header className="header">
+      <SectionPager
+        masthead={
           <div className="masthead">
             <span>QR Code Pocket</span>
             <span className="masthead-actions">
@@ -138,42 +188,12 @@ export function App() {
               <button className="link strong" onClick={() => setAdding(true)}>+ Add</button>
             </span>
           </div>
-          <h1 className="title serif">{{ upcoming: "Upcoming", cards: "Cards", collected: "Collected" }[tab]}</h1>
-          <p className="subtitle">
-            {tab === "upcoming"
-              ? upcoming.length
-                ? `${upcoming.length} ticket${upcoming.length === 1 ? "" : "s"}${next?.time ? ` · next at ${next.time}` : ""}`
-                : "Nothing coming up"
-              : tab === "cards"
-                ? `${cards.length} card${cards.length === 1 ? "" : "s"}`
-                : `${collected.length} used`}
-          </p>
-          {(shown.cards || shown.collected) && (
-            <nav className="tabs">
-              <button className={tab === "upcoming" ? "on" : ""} onClick={() => setTab("upcoming")}>Upcoming {upcoming.length || ""}</button>
-              {shown.cards && <button className={tab === "cards" ? "on" : ""} onClick={() => setTab("cards")}>Cards {cards.length}</button>}
-              {shown.collected && <button className={tab === "collected" ? "on" : ""} onClick={() => setTab("collected")}>Collected {collected.length}</button>}
-            </nav>
-          )}
-        </header>
-        {loaded &&
-          (tab === "upcoming" ? (
-            upcoming.length ? (
-              <WalletStack key="upcoming" reorderable passes={upcoming} onToast={showToast} onSelecting={setSelecting} />
-            ) : (
-              <Empty onAdd={() => setAdding(true)} />
-            )
-          ) : tab === "cards" ? (
-            <WalletStack key="cards" reorderable passes={cards} onToast={showToast} onSelecting={setSelecting} />
-          ) : collected.length ? (
-            <>
-              <Stats passes={collected} />
-              <WalletStack key="collected" passes={collected} onToast={showToast} onSelecting={setSelecting} />
-            </>
-          ) : (
-            <p className="lede empty-note">Mark a ticket as used and it's postmarked and kept here, so the trip stays with you.</p>
-          ))}
-      </main>
+        }
+        sections={sections}
+        active={tab}
+        disabled={selecting}
+        onChange={setTab}
+      />
 
       <AnimatePresence>
         {adding && (
