@@ -409,12 +409,17 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
                 onClick={(e) => e.stopPropagation()}
               >
                 {selected.usedAt ? (
-                  <button className="btn line wide-flex" onClick={() => restoreIt(selected)}>{isKept(selected.category) ? "Back to cards" : "Back to upcoming"}</button>
+                  <SlideToUse
+                    key={`restore-${selected.id}`}
+                    label={isKept(selected.category) ? "Slide to return card" : "Slide to restore"}
+                    doneLabel="Restored"
+                    onComplete={() => restoreIt(selected)}
+                  />
                 ) : isKept(selected.category) ? (
                   <button className="btn line wide-flex" onClick={() => use(selected)} disabled={stamping === selected.id}>{stamping === selected.id ? "Archived" : "Archive"}</button>
                 ) : (
                   <SlideToUse
-                    key={selected.id}
+                    key={`use-${selected.id}`}
                     label="Slide to mark used"
                     doneLabel="Postmarked"
                     disabled={stamping === selected.id}

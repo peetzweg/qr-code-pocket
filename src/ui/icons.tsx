@@ -65,3 +65,10 @@ export const SlideArrow = ({ size = 18 }: P) => (
     <path d="m13 6 6 6-6 6" />
   </svg>
 );
+
+/** Crisp thin checkmark SVG shown when SlideToUse reaches the confirm zone. */
+export const SlideCheck = ({ size = 18 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+);

@@ -156,19 +156,26 @@ a { color: inherit; }
   position: absolute; left: 0; top: 0; bottom: 0; background: var(--fg); pointer-events: none;
   transition: width 280ms var(--ease-drawer);
 }
-.slide-track.dragging .slide-fill { transition: none; }
-.slide-track.hinting .slide-fill { transition: width 180ms var(--ease-out); }
+.slide-fill-clip {
+  position: absolute; left: 0; top: 0; bottom: 0; overflow: hidden; pointer-events: none;
+  transition: width 280ms var(--ease-drawer);
+}
+.slide-track.dragging .slide-fill, .slide-track.dragging .slide-fill-clip { transition: none; }
+.slide-track.hinting .slide-fill, .slide-track.hinting .slide-fill-clip { transition: width 180ms var(--ease-out); }
 .slide-label {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  padding: 0 10px 0 48px; font: 500 14px/1 var(--sans); letter-spacing: 0.01em; color: var(--fg);
+  padding: 0 48px; font: 500 14px/1 var(--sans); letter-spacing: 0.01em; color: var(--fg);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
 }
-.slide-label.done-label { padding: 0 16px; color: var(--bg); font-weight: 600; transition: opacity 180ms ease; }
+.slide-label.inverted { right: auto; color: var(--bg); }
+.slide-label.done-label { padding: 0 48px; color: var(--bg); font-weight: 600; transition: opacity 180ms ease; }
 .slide-thumb {
   position: absolute; left: 0; top: 0; bottom: 0; width: 48px;
   background: var(--fg); color: var(--bg); display: grid; place-items: center; pointer-events: none;
   transition: transform 280ms var(--ease-drawer);
 }
+.slide-thumb svg { transition: transform 160ms var(--ease-out); }
+.slide-track.armed .slide-thumb svg { transform: scale(1.18); }
 .slide-track.dragging .slide-thumb { transition: none; }
 .slide-track.hinting .slide-thumb { transition: transform 180ms var(--ease-out); }
 .qr { background: transparent; }
