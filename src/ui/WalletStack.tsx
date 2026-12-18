@@ -3,9 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { isKept } from "../categories";
 import type { Pass } from "../store/db";
 import { markUsed, reorder, restore } from "../store/passes";
-import { Close } from "./icons";
+import { Close, ShareIcon } from "./icons";
 import { Postmark, postmarkDate } from "./Postmark";
 import { Sheet } from "./Sheet";
+import { SlideToUse } from "./SlideToUse";
 import { Details, EditTicket, leave, PlainView, shareTicket, TicketFace, useWakeLock, type Action } from "./TicketParts";
 
 /**
@@ -49,17 +50,23 @@ function useScreen() {
     const el = document.createElement("div");
     el.style.cssText = "position:fixed;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none";
     document.body.appendChild(el);
+    const root = document.getElementById("root");
     const measure = () => {
       const cs = getComputedStyle(el);
       probe.current = { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
       const head = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--head")) || 150;
-      const h = document.getElementById("root")?.clientHeight || innerHeight;
+      const h = root?.getBoundingClientRect().height || innerHeight;
       setSize({ h, head, safeTop: probe.current.top, safeBottom: probe.current.bottom });
     };
     measure();
+    const ro = root ? new ResizeObserver(measure) : undefined;
+    if (root && ro) ro.observe(root);
     addEventListener("resize", measure);
+    visualViewport?.addEventListener("resize", measure);
     return () => {
+      ro?.disconnect();
       removeEventListener("resize", measure);
+      visualViewport?.removeEventListener("resize", measure);
       el.remove();
     };
   }, []);
@@ -95,13 +102,16 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
   const index = passes.findIndex((p) => p.id === sel);
   const selected = index >= 0 ? passes[index] : undefined;
 
-  // Geometry. The open ticket sits between the top bar and the floating action bar; the others fan out at the bottom.
+  // Geometry. Everything uses top-based coordinates inside #root so standalone iOS Safari never shifts
+  // the fixed floating action bar onto the scrollable Details buttons.
   const others = passes.length - (selected ? 1 : 0);
   const fan = Math.min(Math.max(others, 1), 4);
   const stackTop = screen.h - screen.safeBottom - PEEK * fan - 8;
   const openTop = screen.safeTop + BAR;
   const actionBottom = passes.length > 1 ? screen.h - stackTop + 8 : screen.safeBottom + 12;
-  const cardH = Math.max(420, screen.h - actionBottom - ACTION_BAR - ACTION_GAP - openTop);
+  const actionTop = Math.max(openTop, screen.h - actionBottom - ACTION_BAR);
+  const cardH = Math.max(420, actionTop - ACTION_GAP - openTop);
+  const barOverlap = Math.max(0, openTop + cardH - (actionTop - ACTION_GAP));
 
   const select = useCallback(
     (id: string | undefined) => {
@@ -308,7 +318,7 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
             key={p.id}
             data-pass={p.id}
             className={`card${open ? " open" : ""}${lifted ? " lifted" : ""}`}
-            style={{ zIndex: carried ? 999 : slot, height: cardH, "--i": slot, "--card-h": `${cardH}px` } as React.CSSProperties}
+            style={{ zIndex: carried ? 999 : slot, height: cardH, "--i": slot, "--card-h": `${cardH}px`, "--bar-overlap": `${barOverlap}px` } as React.CSSProperties}
             initial={false}
             animate={{ y: carried ? drag.y - LIFT : yOf(i) - (lifted ? LIFT : 0), scale: carried ? 1.03 : 1 }}
             transition={
@@ -358,7 +368,7 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
           <motion.div
             key="actions"
             className="wallet-actions"
-            style={{ bottom: actionBottom }}
+            style={{ top: actionTop }}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0, transition: { duration: 0.22, delay: 0.12 } }}
             exit={{ opacity: 0, y: 10, transition: { duration: 0.12 } }}
@@ -369,10 +379,18 @@ export function WalletStack({ passes, onToast, onSelecting, reorderable = false 
             ) : isKept(selected.category) ? (
               <button className="btn line wide-flex" onClick={() => use(selected)} disabled={stamping === selected.id}>{stamping === selected.id ? "Archived" : "Archive"}</button>
             ) : (
-              <button className="btn solid wide-flex" onClick={() => use(selected)} disabled={stamping === selected.id}>{stamping === selected.id ? "Postmarked" : "Mark as used"}</button>
+              <SlideToUse
+                key={selected.id}
+                label="Slide to mark used"
+                doneLabel="Postmarked"
+                disabled={stamping === selected.id}
+                onComplete={() => use(selected)}
+              />
             )}
             <button className="btn line" onClick={() => setOverlay("plain")} disabled={!selected.codes[0]}>Plain</button>
-            <button className="btn line" onClick={() => shareTicket(selected)}>Share</button>
+            <button className="btn line icon-square" onClick={() => shareTicket(selected)} aria-label="Share ticket">
+              <ShareIcon size={20} />
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
